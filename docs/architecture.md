@@ -36,8 +36,12 @@ original text) → embed → search_similar (limit 25)
 ```
 
 A successful response sets `Server-Timing`. A hit records the cache lookup;
-a miss records every stage above and logs one INFO line. Constraints (word
-count, overview trim, reason length) are in
+a miss records every stage above and logs one INFO line. The cached payload
+includes each title's `providers` list, so a hit does not call TMDB. A
+non-empty list is also kept in a second process-local cache with no TTL and
+is served again after the recommend entry expires, until the process
+restarts. An empty list is only in the recommend entry. Constraints (word
+count, overview trim, reason length, the two caches) are in
 [backend/README.md](../backend/README.md).
 
 `GET /popular` reads `movies.popularity` (16 rows, vote count at least 100).
