@@ -1,3 +1,9 @@
+# Retrieval sample, second snapshot (frozen)
+
+Committed 2026-09-07 (`a73557f`). Same print shape as [test_retrieval.md](test_retrieval.md). There is no `filter_low_rated` script and no separate mode. Titles differ from that other file (Macabre Serenade and MindGamers appear there and not here). A fresh `python -m app.scripts.test_retrieval` will not match either file. See [datadog-setup.md](datadog-setup.md#manual-retrieval-prints).
+
+---
+
 ========================================================================
 Query: something slow and melancholic
 ========================================================================

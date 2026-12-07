@@ -1,3 +1,13 @@
+# Reranked retrieval sample (frozen)
+
+Committed 2026-09-07 (`a73557f`). Nothing regenerates this file. It is not the quality gate.
+
+The print shape matches `python -m app.scripts.test_retrieval_reranked`: the same six `QUERIES`, no `expand_query`, `search_similar` with `CANDIDATE_LIMIT` (25), then `rerank`. It prints `vote_average`, the reason, and an overview cut to 160 characters. The model saw overviews cut to 300 characters. The overview lines below are the 160-character display cut. Some reasons here are longer than 15 words. The tool schema asks for that cap and does not reject a longer reason.
+
+No watch providers, no exclude list, no pass/fail. `run_eval` is the gate. See [datadog-setup.md](datadog-setup.md#manual-retrieval-prints).
+
+---
+
 ========================================================================
 Query: something slow and melancholic
 ========================================================================
