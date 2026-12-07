@@ -4,27 +4,27 @@ This document describes the Datadog observability instrumentation and evaluation
 
 ## ⚠️ PRIVACY WARNING
 
-**When Datadog LLM Observability is enabled, the following data is transmitted to Datadog:**
-- Full user queries (e.g., "something slow and melancholic")
-- Complete LLM prompts including movie titles, overviews, and keywords
-- LLM responses with recommendations and reasons
-- Token counts and cost estimates
+**When tracing is switched on (`DD_TRACE_ENABLED`) and `DD_API_KEY` is set, `wrap_llm_call` sends:**
+- The expansion call, only when the query is under 3 normalized words. The prompt includes the typed query. The annotation is the model's tool output plus token counts. A skipped expansion does not call `wrap_llm_call`.
+- The rerank call. The prompt includes the original query and each candidate's `tmdb_id`, title, and overview cut to 300 characters (`MAX_OVERVIEW_CHARS`). Keywords stay in the catalog embedding blob and stay out of this prompt. The annotation is the model's tool output (ids and reasons), token counts, `candidate_count`, and a `Prompt` (`id="rerank_prompt"`) that repeats that query and those same truncated lines.
+- `LLMObs.enable` is called with provider integrations turned on. The catalog embedding blob (title, overview, genres, keywords) is not one of the annotations above.
 
 **This data includes:**
-- User input that may contain personal preferences or sentiment
-- Movie metadata from your database
-- LLM-generated text
+- User mood text, which can describe personal preferences or sentiment
+- Titles and truncated overviews from the candidate pool
+- LLM-generated reasons
 
 **Before enabling in production:**
 1. Review your privacy policy to ensure compliance
 2. Consider user consent requirements for third-party data transmission
-3. Evaluate data residency requirements (Datadog site: `datadoghq.com`)
+3. Evaluate data residency requirements (Datadog site is the `DD_SITE` setting; the code default is in `app/config.py`)
 4. Implement appropriate PII scrubbing if needed
-5. Consider disabling LLM Observability (`DD_API_KEY` unset) if data transmission is a concern
+5. Leave `DD_TRACE_ENABLED` false if this transmission is a concern
 
 **To disable data transmission entirely:**
-- Omit `DD_API_KEY` or set `DD_TRACE_ENABLED=false`
-- Application runs normally without any Datadog integration
+- Leave `DD_TRACE_ENABLED` false (the default). `initialize()` returns before it configures the tracer or calls `LLMObs.enable`.
+- Switching that flag on and setting `DD_API_KEY` enables agentless LLM Observability. `initialize()` then disables APM export (`apm_tracing_disabled`) and still sends the Haiku annotations.
+- Switching that flag on with `DD_TRACE_AGENT_URL` and no API key does not enable LLM Observability. It still configures the tracer, so APM spans can go to that agent. Unset `DD_TRACE_AGENT_URL` as well.
 
 ---
 
@@ -246,9 +246,26 @@ The 9 test queries cover:
 - Audience-specific requests ("heartwarming family movie")
 - A one-word regression, `"Fall"`, described in code as a guard against matching the movie titled *Fall*. It uses the same five checks. `expected_genres` is Drama, Romance, Family, Comedy, and Fantasy (any one is enough).
 
-Each query defines `expected_genres` that must match at least one result genre, preventing irrelevant recommendations (e.g., Horror results for a Comedy query would fail).
+A query passes the genre check when at least one string in `expected_genres` appears anywhere in the combined `genres` of the returned titles. Extra genres do not fail it. A Comedy query that also returns Horror passes. A Comedy query whose titles are only Horror fails. Genre strings have to match `GENRE_MAP` in `tmdb.py` (the science-fiction entry is `Science Fiction`). `unique_genres_count > 0` is a separate check: a result set with no mapped genres fails even when the other numbers clear their floors.
+
+The `EvalQuery` block above is a shape example. The nine strings that actually run are `EvaluationHarness.get_test_queries()`. The comedy query in that list is `a lighthearted comedy for Friday night with friends`.
 
 `run_eval` prints per-query detail when `--verbose` is set or when any query failed. Exit code is `0` only when `pass_rate` is exactly `1.0`.
+
+## Manual retrieval prints
+
+`run_eval` is the pass/fail gate. Two other scripts only print a sample. They do not score it, and they do not call `expand_query`.
+
+| Command | What it runs |
+| --- | --- |
+| `python -m app.scripts.test_retrieval` | The six strings in `QUERIES`, embedded as typed. `search_similar` limit 10. Prints cosine distance (`<=>`; smaller is closer) and an overview cut to 160 characters. No Anthropic call. |
+| `python -m app.scripts.test_retrieval_reranked` | The same six strings. `search_similar` limit 25 (`CANDIDATE_LIMIT`), then `rerank`. Prints `vote_average`, the reason, and an overview cut to 160 characters. The model saw overviews cut to 300 characters. Needs `ANTHROPIC_API_KEY`. |
+
+All six strings are at least 4 words after `normalize_query` (hyphens become spaces, so `sc-fi` is `sc fi`). `POST /recommend` would skip expansion for them too. The scripts still skip the recommend cache, `exclude_tmdb_ids`, and watch providers. `search_similar` drops rows under `vote_average` 5.0.
+
+Both scripts call `close_pool()` only after the loop returns. An exception before that leaves the asyncpg pool up until the process exits, and that process still holds a Supabase session-pooler slot. `run_eval` closes the pool in a `finally`.
+
+`docs/test_retrieval.md`, `docs/test_retrieval_filter_low_rated.md`, and `docs/test_retrieval_w_rerank.md` are frozen samples committed on 2026-09-07 (`a73557f`). No script writes them, and there is no `filter_low_rated` mode. A fresh run will not match those files line for line. The reranked sample includes reasons longer than 15 words; the tool schema asks for that cap and the API does not reject a longer reason.
 
 ## Datadog Dashboard Metrics
 
@@ -320,7 +337,7 @@ For production deployments (e.g., Railway):
 
 - **Datadog APM**: Free tier includes 1M spans/month
 - **Datadog LLM Observability**: Included in APM; no additional cost
-- **Scoped tracing**: Only `/recommend` requests generate traces, keeping usage within free tier for demo/low-traffic apps
+- **Scoped tracing**: `RecommendOnlyFilter` keeps an APM trace only when the root span's `http.url` or `http.route` contains `/recommend`. Production agentless startup disables APM export (`apm_tracing_disabled`), so those spans are not exported. LLM Observability still records Haiku calls that reach `wrap_llm_call`.
 
 ## Troubleshooting
 

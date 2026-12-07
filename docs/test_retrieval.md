@@ -1,3 +1,13 @@
+# Retrieval sample (frozen)
+
+Committed 2026-09-07 (`a73557f`). Nothing in the repo regenerates this file, and it is not the quality gate.
+
+The print shape matches `python -m app.scripts.test_retrieval`: the six strings in `QUERIES`, embedded as typed (no `expand_query`), `search_similar` limit 10, cosine distance (`<=>`; smaller is closer), overview cut to 160 characters for display. Those strings are all at least 4 words after `normalize_query`, so `POST /recommend` would skip expansion for them too. The script does not rerank, cache, exclude ids, or fetch watch providers. `search_similar` now also drops `vote_average` below 5.0, so a fresh run will not match this sample. `close_pool()` runs only after the loop.
+
+How this differs from `run_eval` is in [datadog-setup.md](datadog-setup.md#manual-retrieval-prints).
+
+---
+
 ========================================================================
 Query: something slow and melancholic
 ========================================================================
