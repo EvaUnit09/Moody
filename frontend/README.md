@@ -23,8 +23,16 @@ CI uses Node 24. Vitest sets `NODE_OPTIONS=--no-experimental-webstorage` in
 
 `App` calls `POST /recommend` through `src/api.ts`. A new search aborts the
 previous in-flight request. The URL is updated to `?q=`; loading the page with
-that param runs the search. "More like this" searches
-`movies like ${title}, same vibe as "${currentQuery}"`.
+that param runs the search. The mood field has no `maxLength`. The API rejects
+a raw `query` longer than 200 characters with `422` before trim, so a 199-character
+mood plus two leading spaces is already over the cap. Form submit trims; a `?q=`
+load sends the param as stored.
+
+"More like this" searches
+`movies like ${title}, same vibe as "${currentQuery}"`. That prefix and the
+quotes add 29 characters plus the title. A one-character title plus a
+170-character query is exactly 200 and is accepted. The same title plus 171
+characters is 201 and is `422`, even though the original search fit.
 
 Sort pills reorder the current result list in the browser (`best-match` keeps
 server order, then highest rated, newest, title A–Z). They do not call the API
@@ -51,7 +59,8 @@ An empty result list or a request error renders `RecoveryPrompt` with the
 copy `Nothing quite matches that. Try one of these instead:`. The API text
 is not printed. `api.ts` prefers a string `detail`, then `message`, then
 `Request failed with status <code>`. A 422 body whose `detail` is a list
-(FastAPI validation) becomes that status sentence. A 429 uses `message`
+(FastAPI validation, including a query over 200 characters or more than 100
+exclude ids) becomes that status sentence. A 429 uses `message`
 (`You've made too many requests. Please try again in a minute.`). A 503
 uses the string `detail` (`Database busy, try again shortly`). `App` stores
 that sentence and, when it is set, hides the `matches for` heading. The
