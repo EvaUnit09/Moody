@@ -21,9 +21,11 @@ Body (`RecommendRequest`):
 
 | Field | Constraint |
 | --- | --- |
-| `query` | Required string, 1–200 characters. Whitespace-only is rejected with `400` after trim. |
+| `query` | Required string. Pydantic checks the raw length first: empty is `422`, and 201 or more characters is `422`, even when trimming would bring the string back under 200. Leading and trailing spaces count. After that check the handler strips; a string that is only whitespace is `400` (`query must not be empty`). |
 | `region` | Optional 2-letter ISO code. Empty or omitted becomes `US`. Anything else is `400`. |
 | `exclude_tmdb_ids` | Optional list of TMDB ids, at most 100. More than that is `422`. |
+
+A `422` body is FastAPI's `{ "detail": [ ... ] }` list. The web client does not print that list; see the [frontend README](../frontend/README.md). The search box does not set `maxLength`, and "More like this" builds a longer string, so a query the UI accepted can still 422.
 
 ```bash
 curl -s -X POST http://localhost:8000/recommend \
@@ -35,7 +37,7 @@ Response is `{ "results": [ ... ] }`. Each result is a movie plus `reason` and `
 
 Pipeline, in order:
 
-1. **Cache lookup.** The key is `build_cache_key(f"{query}:{region}", exclude_ids)`. `normalize_query` lowercases, turns hyphens into spaces, and strips other punctuation, so the region code is concatenated onto the normalized query. Exclude ids are sorted and de-duplicated; an empty list is stored the same as omitting the field. A hit skips every step below. Default TTL is 1 hour. Queries that match a popular-mood keyword in `cache.py` are stored for 2 hours.
+1. **Cache lookup.** The key is `build_cache_key(f"{query}:{region}", exclude_ids)`. `normalize_query` lowercases, turns hyphens into spaces, and strips other punctuation, including the colon, so the two region letters are glued onto the query: `Fall` with `US` is stored as `fallus`, and `sci-fi` with `US` is `sci fius`. `Fall` and `Fall!` share a key. Exclude ids are sorted and de-duplicated; an empty list is stored the same as omitting the field. A hit skips every step below. Default TTL is 1 hour. Queries that match a popular-mood keyword in `cache.py` are stored for 2 hours.
 2. **Query expansion.** `should_expand` counts words in `normalize_query(query)` (lowercase, hyphens become spaces, other punctuation dropped). Fewer than 3 words (`MIN_DESCRIPTIVE_WORDS`) calls Claude Haiku (`claude-haiku-4-5`, `max_tokens` 256) to rewrite the text into 1–2 sentences so the embedding does not latch onto a title. Three or more words return the original string and do not call the model. `"Fall"` and `"date night"` expand. `"sci-fi"` becomes two words (`sci fi`) and expands. `"cozy rainy day"` is embedded as typed. The string returned by `expand_query` is what gets embedded. The **original** query is what the reranker sees.
 3. **Embed + search.** `text-embedding-3-small`, then cosine search on `movies.embedding_half` (`halfvec(1536)`). Limit is 25 (`CANDIDATE_LIMIT` in `recommend.py`; `search_similar` defaults to the same 25). Rows with `vote_average` below 5.0 are dropped in SQL.
 4. **Excludes.** Matching `tmdb_id`s are removed from those 25 candidates before rerank. The search does not fetch replacements, so a long exclude list can leave the reranker a short pool.
@@ -61,11 +63,11 @@ Empty `providers` on an otherwise successful response usually means TMDB rejecte
 
 ### `GET /popular`
 
-Returns 16 movies (`POPULAR_LIMIT`) with `vote_count >= 100` and `vote_average >= 5.0`, ordered by the `popularity` column. No request body. Served from the in-memory `__popular__` entry (1 hour TTL). Startup warms that entry, and a background task refreshes it every 3300 seconds. See [docs/INGEST_POPULAR.md](../docs/INGEST_POPULAR.md) for how the column stays current.
+Returns 16 movies (`POPULAR_LIMIT`) with `vote_count >= 100` and `vote_average >= 5.0`, ordered by the `popularity` column. No request body. Each item is `tmdb_id`, `title`, `poster_path`, `year`, `vote_average`, and `genres`. There is no `reason` and no `providers`. `get_popular_movies` defaults to 15 rows; the route passes 16. Served from the in-memory `__popular__` entry (1 hour TTL). Startup warms that entry, and a background task refreshes it every 3300 seconds. See [docs/INGEST_POPULAR.md](../docs/INGEST_POPULAR.md) for how the column stays current.
 
 ### `GET /health`
 
-`{"status": "ok"}`. Not rate limited.
+`{"status": "ok"}`. Not rate limited. The handler does not open a database connection. Lifespan already opened the pool and warmed `/popular` before the process served traffic, so a later database outage still returns 200 here.
 
 ## Caching and rate limits
 

@@ -41,8 +41,10 @@ count, overview trim, reason length) are in
 [backend/README.md](../backend/README.md).
 
 `GET /popular` reads `movies.popularity` (16 rows, vote count at least 100).
-It does not embed or rerank. The column is refreshed by
-`app/scripts/ingest_popular.py`; see [INGEST_POPULAR.md](INGEST_POPULAR.md).
+It does not embed or rerank, and the rows have no `reason` or `providers`.
+The column is refreshed by `app/scripts/ingest_popular.py`; see
+[INGEST_POPULAR.md](INGEST_POPULAR.md). `GET /health` returns `{"status":"ok"}`
+without querying Postgres.
 
 Embeddings are stored as `halfvec(1536)` with an HNSW index
 (`movies_embedding_half_hnsw_idx` in `sql/schema.sql`). Search orders by
