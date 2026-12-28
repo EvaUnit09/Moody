@@ -14,7 +14,19 @@ npm run test:coverage # vitest with coverage report
 ```
 
 Set `VITE_API_URL` in `.env.local` (see `.env.example`) to point at a running
-backend — defaults to `http://localhost:8000`.
+backend — defaults to `http://localhost:8000`. Vite inlines that value when
+`npm run dev` or `npm run build` starts, so restart after editing the file.
+`frontend/.gitignore` ignores `.env*` except `.env.example`.
+
+The API CORS default allows `http://localhost:5173`, `http://127.0.0.1:5173`,
+and the same hosts on port 5174. A page served from another origin is blocked
+by the browser on `/recommend` and `/popular`. Add that origin to
+`ALLOWED_ORIGINS` on the backend. Production must set `ALLOWED_ORIGINS` to
+the deployed frontend origin.
+
+If the API is down, search shows `Nothing quite matches that. Try one of
+these instead:` and the popular shelf stays empty unless
+`movierec:popular-cache` still has a fresh copy.
 
 CI uses Node 24. Vitest sets `NODE_OPTIONS=--no-experimental-webstorage` in
 `vite.config.ts` so Node's built-in `localStorage` does not shadow jsdom.

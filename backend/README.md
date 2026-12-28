@@ -5,13 +5,45 @@ vector search over Supabase/pgvector, and reranks results with Claude Haiku.
 
 ## Commands
 
+Run these from `backend/`. `Settings` reads `.env` from the process working
+directory, and `app/services/tmdb.py` calls `load_dotenv()` the same way.
+Starting uvicorn from the repo root looks for `./.env` there. With no
+`SUPABASE_DB_URL` in that environment, import fails with
+`supabase_db_url Field required`.
+
 ```bash
+cd backend
 pip install -r requirements.txt
-cp .env.example .env   # fill in OPENAI_API_KEY, ANTHROPIC_API_KEY, SUPABASE_DB_URL
+cp .env.example .env
+# fill SUPABASE_DB_URL and TMDB_API_READ_TOKEN
+# add OPENAI_API_KEY and ANTHROPIC_API_KEY before POST /recommend
 uvicorn app.main:app --reload   # http://localhost:8000
 pytest                           # run tests
 ruff check app                   # lint
 ```
+
+`SUPABASE_DB_URL` is required when `app.config` is imported. `OPENAI_API_KEY`
+and `ANTHROPIC_API_KEY` can be unset at startup. The first embed raises
+`ValueError: OPENAI_API_KEY is required for embedding generation`. The first
+Haiku call raises `ValueError: ANTHROPIC_API_KEY is required for reranking
+and query expansion`. The router does not catch those, so `/recommend`
+returns 500. `TMDB_API_READ_TOKEN` is copied into the TMDB `Authorization`
+header when `tmdb.py` is imported. A missing token sends `Bearer None`.
+Restart the process after changing that token. `API_READ_ACCESS_TOKEN` is
+ignored (`Settings` uses `extra="ignore"`).
+
+CI uses Python 3.12 (`requires-python >= 3.11`). `pytest` does not need real
+API keys: `tests/conftest.py` sets dummy values only when a variable is
+unset. Catalog scripts (`python -m app.scripts.fetch_movies` and the rest)
+also need this working directory so `app` imports resolve.
+
+## Startup
+
+Lifespan initializes Datadog, opens the asyncpg pool, and awaits
+`warm_popular_cache()` before the server accepts traffic. A database error
+there aborts startup, and uvicorn does not listen. After the process is up,
+`GET /health` returns `{"status": "ok"}`. A background task refreshes
+`__popular__` every 3300 seconds.
 
 ## HTTP API
 
@@ -123,6 +155,18 @@ Transaction mode (port **6543**) is viable: set `statement_cache_size=0` on `cre
 `create_index.py` uses `psycopg2` and sits outside the asyncpg budget. Point it at the direct Postgres URL with `SUPABASE_DB_DIRECT_URL` (not the pooler) so a long `CREATE INDEX` does not hold a session-pooler slot. If that env is unset, the script falls back to `SUPABASE_DB_URL`.
 
 If you add replicas or workers, lower `DB_POOL_MAX_SIZE` until the formula fits. Set `DB_APPLICATION_NAME` to `moody-test` or `moody-production` so `pg_stat_activity` shows which service holds a slot.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Import error `supabase_db_url Field required` | Start from `backend/` with `.env` filled, or export `SUPABASE_DB_URL`. |
+| Process exits before `/health` answers | Pool open or popular warm failed. Confirm the session-pooler URL and that TEST, production, and scripts together stay under 15 clients. |
+| `db_pool_min_size (N) must be <= db_pool_max_size (M)` | Those two env vars are inconsistent. Defaults are min 1 and max 2. |
+| Browser CORS error on `/recommend` or `/popular` | The page origin must be in `ALLOWED_ORIGINS`. Defaults are `http://localhost:5173`, `http://127.0.0.1:5173`, and the same hosts on port 5174. Credentials are off. A Vite server on another port needs that origin added. |
+| First search returns 500 | `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` is missing. Startup still succeeds without them. |
+| Search returns 200 with empty watch links | `TMDB_API_READ_TOKEN` is missing or wrong. Restart after fixing it. Failures are printed as `[watch_providers]`, not logged by the `app` logger. |
+| 503 `Database busy, try again shortly` | Pool acquire waited `DB_POOL_ACQUIRE_TIMEOUT` seconds (default 5). `/recommend` and a `/popular` cache miss both use that path. |
 
 See the [root README](../README.md) for the full project overview and
 [docs/architecture.md](../docs/architecture.md) for stack decisions.

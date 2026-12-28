@@ -104,10 +104,13 @@ Moody/
         eval.py
       scripts/
         fetch_movies.py
+        fetch_keywords.py
         build_embeddings.py
         ingest_popular.py
         create_index.py
         run_eval.py
+        test_retrieval.py
+        test_retrieval_reranked.py
     sql/schema.sql
     requirements.txt
   frontend/
