@@ -8,6 +8,23 @@ genre/year dropdowns.
 
 **Live demo:** https://www.moodyalpha.app
 
+## Run locally
+
+`/recommend` and `/popular` read the `movies` table. Load that catalog once
+([docs/catalog.md](docs/catalog.md)), or point the API at a database that
+already has it.
+
+1. Start the API from `backend/` ([backend/README.md](backend/README.md)).
+   `SUPABASE_DB_URL` is required at import. Fill
+   `TMDB_API_READ_TOKEN` for watch links, and `OPENAI_API_KEY` plus
+   `ANTHROPIC_API_KEY` before the first search.
+2. Start the UI from `frontend/` ([frontend/README.md](frontend/README.md)).
+   The default API URL is `http://localhost:8000`. The API CORS default
+   allows the Vite origins on ports 5173 and 5174.
+
+The scheduled popularity refresh is
+[docs/INGEST_POPULAR.md](docs/INGEST_POPULAR.md).
+
 ## How it works
 
 1. ~30k movies (title, overview, genres, keywords) are embedded and stored in
